@@ -1,0 +1,22 @@
+[
+  {
+    "path": "main.py",
+    "sha256": "0cde0a265a955bcea5670813986d09a813a41b0aee77b54f49343283c1270241"
+  },
+  {
+    "path": "utils/middleware.py",
+    "sha256": "14714b38f3a0cd8065d35a31cae65d16ee7c9f0e3223538406d42b3105777513"
+  },
+  {
+    "path": "utils/context_compaction.py",
+    "sha256": "6f38134c987629774cd2ccc396cd2c594819f3a0fa5d9e914150ddc0202aa09b"
+  },
+  {
+    "path": "utils/tool_approval.py",
+    "sha256": "b016bc1dd15c105c8b05e53c00705abdc1b7e969ef86c5875a075aebc6c54edf"
+  },
+  {
+    "path": "utils/subagents.py",
+    "sha256": "cf1d5eb05c634673829180ade711ce56dd136a3440bc20f4f3c2de5f08364f04"
+  }
+]

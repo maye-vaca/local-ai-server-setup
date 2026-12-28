@@ -1,0 +1,111 @@
+name: local-ai-server
+services:
+  inference:
+    image: ${VLLM_IMAGE:?Run the Configure stage}
+    platform: ${CONTAINER_PLATFORM:?Run the Configure stage}
+    restart: unless-stopped
+    command:
+      - ${MODEL_ID}
+      - --revision
+      - ${MODEL_REVISION}
+      - --served-model-name
+      - qwen2.5-vl-3b
+      - --dtype
+      - bfloat16
+      - --max-model-len
+      - "4096"
+      - --max-num-seqs
+      - "1"
+      - --gpu-memory-utilization
+      - ${GPU_MEMORY_UTILIZATION}
+      - --enforce-eager
+      - --limit-mm-per-prompt
+      - '{"image":1,"video":0}'
+    environment:
+      VLLM_API_KEY: ${INFERENCE_API_KEY}
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      VLLM_NO_USAGE_STATS: "1"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    shm_size: 2gb
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_DEVICE_ID}"]
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 120
+      start_period: 120s
+  webui:
+    image: ${WEBUI_IMAGE:?Run the Configure stage}
+    platform: ${CONTAINER_PLATFORM}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:8080"
+    environment:
+      WEBUI_AUTH: "True"
+      CORS_ALLOW_ORIGIN: ${WEBUI_CORS_ALLOW_ORIGIN:-http://127.0.0.1:3000}
+      ENABLE_SIGNUP: ${ENABLE_SIGNUP:-True}
+      ENABLE_PERSISTENT_CONFIG: "False"
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+      ENABLE_OLLAMA_API: "False"
+      ENABLE_OPENAI_API: "True"
+      OPENAI_API_BASE_URL: http://inference:8000/v1
+      OPENAI_API_KEY: ${INFERENCE_API_KEY}
+      OFFLINE_MODE: "True"
+      ENABLE_VERSION_UPDATE_CHECK: "False"
+      SAFE_MODE: "True"
+      MACHINE_CONNECTIONS: ${MACHINE_CONNECTIONS:-[]}
+      ENABLE_CONTEXT_COMPACTION: "True"
+      CONTEXT_COMPACTION_MODEL: ""
+      CONTEXT_COMPACTION_TOKEN_THRESHOLD: "16000"
+      CONTEXT_COMPACTION_TOKEN_CAP: "20000"
+      CONTEXT_COMPACTION_RETENTION_PERCENTAGE: "30"
+    volumes:
+      - webui-data:/app/backend/data
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      inference:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+  tools:
+    profiles: [tools]
+    image: ${VLLM_IMAGE}
+    platform: ${CONTAINER_PLATFORM}
+    entrypoint: ["python3"]
+    environment:
+      MODEL_ID: ${MODEL_ID}
+      MODEL_REVISION: ${MODEL_REVISION}
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+      - ./checks:/checks:ro
+    shm_size: 2gb
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_DEVICE_ID}"]
+              capabilities: [gpu]
+volumes:
+  hf-cache:
+    name: local-ai-server-hf-cache
+  webui-data:
+    name: local-ai-server-webui-data

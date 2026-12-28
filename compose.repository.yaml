@@ -1,0 +1,9 @@
+# Opt-in access to exactly one user-designated Windows repository.
+services:
+  open-terminal:
+    volumes:
+      - type: bind
+        source: ${TERMINAL_REPOSITORY_PATH:?Run Terminal.ps1 ShareRepository}
+        target: /workspace/solid-sidekick
+        bind:
+          create_host_path: false
