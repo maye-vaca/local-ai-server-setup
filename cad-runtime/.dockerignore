@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!Dockerfile.graph
+!requirements.txt
+!graph-requirements.txt
+!environment-smoke.py
+!connectivity_smoke.py
+!wheels/
+!wheels/*.whl

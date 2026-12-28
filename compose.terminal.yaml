@@ -1,0 +1,46 @@
+# Current administrator only; multi-user shell access is not configured.
+services:
+  open-terminal:
+    profiles: [terminal]
+    image: ${TERMINAL_IMAGE:-local-ai-server/cad-terminal:0.19.4-cad1}
+    build:
+      context: ./cad-runtime
+      target: ${TERMINAL_BUILD_TARGET:-cad}
+    platform: ${CONTAINER_PLATFORM}
+    restart: unless-stopped
+    environment:
+      OPEN_TERMINAL_API_KEY: ${OPEN_TERMINAL_API_KEY:?Run Terminal.ps1 Configure to create the private terminal key}
+      OPEN_TERMINAL_ENABLE_AGENTS: "false"
+      OPEN_TERMINAL_MULTI_USER: "false"
+      OPEN_TERMINAL_ENABLE_BROWSER: "true"
+      OPEN_TERMINAL_ENABLE_DESKTOP: "false"
+      OPEN_TERMINAL_BROWSER_EXECUTABLE: /opt/cad-tools/managed-chromium
+    volumes:
+      - terminal-admin-data:/home/user
+      - cad-workspace:/workspace/cad
+      - type: bind
+        source: ./cad-runtime/managed-chromium.sh
+        target: /opt/cad-tools/managed-chromium
+        read_only: true
+        bind:
+          create_host_path: false
+    working_dir: /workspace/cad
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 4
+    cpuset: ${TERMINAL_CPUSET:-}
+    pids_limit: 512
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+volumes:
+  terminal-admin-data:
+    name: local-ai-server-terminal-admin-data
+  cad-workspace:
+    name: local-ai-server-cad-workspace

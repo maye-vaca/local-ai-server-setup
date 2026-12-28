@@ -1,0 +1,10 @@
+ARG CAD_GRAPH_BASE=local-ai-server/cad-terminal:0.19.4-cad1
+FROM ${CAD_GRAPH_BASE}
+USER root
+COPY wheels/networkx-3.6.1-py3-none-any.whl /opt/cad-wheels/networkx-3.6.1-py3-none-any.whl
+COPY graph-requirements.txt /opt/cad-tools/graph-requirements.txt
+RUN /opt/cad-venv/bin/python3 -m pip install --no-index --find-links=/opt/cad-wheels --no-deps --no-cache-dir --require-hashes -r /opt/cad-tools/graph-requirements.txt \
+    && /opt/cad-venv/bin/python3 -m pip check
+COPY connectivity_smoke.py /opt/cad-tools/connectivity_smoke.py
+USER user
+WORKDIR /workspace/cad
