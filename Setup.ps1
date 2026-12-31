@@ -14,6 +14,7 @@ $Root = $PSScriptRoot
 $State = Join-Path $Root '.state'
 $EnvFile = Join-Path $Root '.env'
 $ComposeFile = Join-Path $Root 'compose.yaml'
+. (Join-Path $Root 'webui-build.ps1')
 $NativeArchitecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 if (-not $IsWindows -or $NativeArchitecture -notin @('Arm64', 'X64')) {
     throw 'This bootstrap supports Windows ARM64 or x64. It does not install emulation.'
@@ -252,7 +253,7 @@ switch ($Stage) {
         @(
             "CONTAINER_PLATFORM=linux/$Architecture"
             'VLLM_IMAGE=vllm/vllm-openai@sha256:9414f5df1338de778c66be720da38ab8adba45ec4454c211108571f02127a30f'
-            'WEBUI_IMAGE=ghcr.io/open-webui/open-webui@sha256:2fd7822caace87f6280511ac393ad943eef17abfdf6951b86b39f75c91fdf0c2'
+            "WEBUI_IMAGE=$(Get-WebUIImage $Root)"
             'MODEL_ID=Qwen/Qwen2.5-VL-3B-Instruct'
             'MODEL_REVISION=66285546d2b821cf421d4f5eb2576359d3770cd3'
             'GPU_DEVICE_ID=0'
@@ -285,6 +286,8 @@ switch ($Stage) {
             ConvertTo-Json | Set-Content (Join-Path $State 'model-download.json')
     }
     'Start' {
+        $config = Get-Configuration
+        Assert-WebUIStartup $Root (Get-Docker) $config
         . (Join-Path $Root 'lan-network.ps1')
         Warn-LanStartup $Root
         Invoke-GpuProbe
@@ -295,8 +298,7 @@ switch ($Stage) {
         if ($receipt.model -ne $config['MODEL_ID'] -or $receipt.revision -ne $config['MODEL_REVISION']) {
             throw 'Downloaded model receipt does not match configuration.'
         }
-        Invoke-Compose @('pull', '--quiet', 'webui')
-        Invoke-Compose @('up', '-d', '--wait', '--wait-timeout', '2400', 'inference', 'webui')
+        Invoke-Compose @('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '2400', 'inference', 'webui')
         Invoke-RestMethod 'http://127.0.0.1:3000/health' | Out-Null
         Write-Host 'Services are healthy at http://127.0.0.1:3000. Create the first administrator account yourself, then run LockSignup. Run Verify for end-to-end evidence.'
     }
@@ -325,12 +327,12 @@ switch ($Stage) {
     }
     'LockSignup' {
         Assert-Docker
-        Get-Configuration | Out-Null
+        Assert-WebUIStartup $Root (Get-Docker) (Get-Configuration)
         Invoke-Compose @('exec', '-T', 'webui', 'python3', '-c',
             'import sqlite3; c=sqlite3.connect("/app/backend/data/webui.db"); assert c.execute("select count(*) from user where role = ?", ("admin",)).fetchone()[0] > 0, "Create the administrator account first."')
         $lines = Get-Content -LiteralPath $EnvFile
         $lines -replace '^ENABLE_SIGNUP=.*$', 'ENABLE_SIGNUP=False' | Set-Content -LiteralPath $EnvFile -Encoding ascii
-        Invoke-Compose @('up', '-d', '--no-deps', '--wait', '--wait-timeout', '300', 'webui')
+        Invoke-Compose @('up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '300', 'webui')
         Write-Host 'New account signup disabled. Existing users and administrator account preserved.'
     }
     'Stop' {
