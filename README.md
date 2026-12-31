@@ -29,8 +29,9 @@ backup. Old GPU/idle/build receipts never qualify a new machine.
    supported OEM recovery process and necessary account/recovery credentials.
 2. PowerShell7.2+ and Git from official supported distributions; these scripts
    already require PowerShell and do not install either tool.
-3. Firmware virtualization/SLAT and any nested-virtualization support. The
-   scripts inspect this and stop; they do not change firmware.
+3. Firmware virtualization/SLAT and any nested-virtualization support. `WSL.ps1`
+   diagnoses this and enables the required Windows features only on explicit
+   Apply; it does not change firmware.
 4. An OEM-supported Windows NVIDIA driver for the actual GPU/architecture.
    Scripts require `nvidia-smi` and actual CUDA/vLLM kernel success. Do not
    substitute a Linux/DGX driver recipe for a Windows ARM host.
@@ -67,8 +68,11 @@ own folder; do not copy the live deployment directory wholesale.
 
 ```powershell
 .\Setup.ps1 -Stage Inspect
-.\Setup.ps1 -Stage Prerequisites
-# Follow feature/WSL prompts; restart manually when required.
+.\WSL.ps1 -Stage Inspect
+.\WSL.ps1 -Stage Apply -Elevate
+# If exit3010/restart_required: save work, restart Windows manually, rerun Apply.
+.\WSL.ps1 -Stage Verify
+.\Docker.ps1 -Stage Install
 # Open Docker Desktop yourself; review license and native Linux/WSL2 engine.
 .\Setup.ps1 -Stage Configure
 .\Docker.ps1 -Stage Verify
@@ -85,6 +89,47 @@ own folder; do not copy the live deployment directory wholesale.
 .\Setup.ps1 -Stage LockSignup
 .\Setup.ps1 -Stage Verify -DirectOnly
 ```
+
+### WSL/virtualization scripting boundary
+
+`WSL.ps1` alone performs **no Docker install/restart, distro installation or
+conversion, GPU allocation, BIOS automation or automatic Windows reboot**.
+Inspect is read-only. Apply requires administrator PowerShell or explicit
+`-Elevate` and a user-approved Windows elevation prompt. If another administrator
+account supplies elevation, system features/MSI are handled there, but the
+default version2 is configured afterward in the original caller's user context.
+Existing distro versions and default distro selection are never changed.
+
+Only `Microsoft-Windows-Subsystem-Linux` and `VirtualMachinePlatform` are
+enabled, with `/All /NoRestart`. Pending feature or installer restarts produce
+exit3010 and `.state\wsl-prerequisites.json` resume instructions. A rerun before
+the recorded boot changes cannot incorrectly clear that requirement.
+Firmware/SLAT off or unknown needs OEM/manual investigation; an already detected
+hypervisor is reported separately, not proof of native WSL/GPU execution.
+
+Compatible WSL>=2.1.5 is retained without upgrade. Missing/legacy versions use
+the native ARM64/x64 official Microsoft/WSL3.0.5 MSI, exact published SHA256,
+Valid Microsoft Corporation Authenticode and an immediate pre-execution
+signature/hash recheck. HTTPS redirects are limited to official GitHub asset
+hosts. Installer and native calls have timeouts; failures never produce a ready
+receipt. No separate Ubuntu distro is required for Docker Desktop.
+
+Verify checks features, supported WSL version, caller default2 and bounded
+`wsl --status` metadata. It does not launch a distro or qualify Linux kernels,
+Docker memory, CUDA, models or clients. Existing `%UserProfile%\.wslconfig` is
+read only for memory warnings; no host-wide allocation is selected or overwritten
+and no `wsl --shutdown` is issued. Qwen4 still requires actual Linux>=31GiB total/
+>=28GiB available and Windows/model/GPU headroom. After opening Docker yourself,
+run `Docker.ps1 Verify`, then `docker info --format '{{.MemTotal}}'` for the
+actual VM ceiling in bytes; model Probe/Trial checks measure the remaining fit.
+Review global memory settings manually using the official WSL configuration
+[reference](https://learn.microsoft.com/en-us/windows/wsl/wsl-config),
+preserving unrelated settings and scheduling any shutdown yourself.
+
+`Setup.ps1 InspectWSL/ApplyWSL/VerifyWSL` delegate to this same implementation.
+Legacy `WindowsFeatures` enables features only in administrator PowerShell.
+Legacy `Prerequisites` deliberately still includes Docker installation after
+WSL succeeds; use `WSL.ps1` or `ApplyWSL` for this WSL-only request.
 
 `Configure` generates random ACL-protected secrets and selects the exact local
 fork tag derived from `webui-runtime/source.json`. Existing configs are preserved;
@@ -170,6 +215,7 @@ Remote-client and fresh-machine HTTPS qualification remain outstanding.
 .\checks\Test-LanStartup.ps1
 .\checks\Test-WebUIPackaging.ps1
 .\checks\Test-CadWheels.ps1
+.\checks\Test-WslSetup.ps1
 ```
 
 These source/mock checks perform no installers, downloads, image builds or live
