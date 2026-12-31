@@ -88,6 +88,7 @@ try {
     Reject { Receive-WebUISource $retry 'MOCK-NO-EXECUTION' } 'Mock public fetch failed'; $cases++
     $script:fetchFailure = $false
     Assert ((Receive-WebUISource $retry 'MOCK-NO-EXECUTION') -ceq (Join-Path $retry '.state\webui-source')); $cases++
+    Assert (@($script:commands | Where-Object { $_ -contains 'core.longpaths' -and $_ -contains 'true' }).Count -gt 0); $cases++
     $operator = Join-Path $scratch 'operator-fixture'
     $null = New-Item -ItemType Directory -Path (Join-Path $operator 'webui-runtime') -Force
     $null = New-Item -ItemType Directory -Path (Join-Path $operator '.state') -Force

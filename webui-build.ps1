@@ -94,6 +94,7 @@ function Receive-WebUISource {
         $null = Invoke-WebUICommand $Git @('-C', $source, 'init') 'Source initialization'
     }
     $null = Invoke-WebUICommand $Git @('-C', $source, 'config', 'core.autocrlf', 'false') 'Source checkout configuration'
+    $null = Invoke-WebUICommand $Git @('-C', $source, 'config', 'core.longpaths', 'true') 'Source long-path configuration'
     $null = Invoke-WebUICommand $Git @('-C', $source, 'fetch', '--depth=1', $pin.repository, $pin.revision) 'Pinned public fork acquisition' 600
     $null = Invoke-WebUICommand $Git @('-C', $source, 'checkout', '--detach', 'FETCH_HEAD') 'Pinned source checkout'
     Assert-WebUISource $Root $Git
