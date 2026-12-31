@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "models": {
+    "qwen4-35b-a3b": {
+      "aliases": ["lab-cad-full", "lab-cad-quiet", "lab-cad-focused", "lab-cad-focused-quiet"],
+      "context_window_tokens": 65536,
+      "default_output_tokens": 4096,
+      "maximum_output_tokens": 8192,
+      "summary_output_tokens": 4096,
+      "estimation_margin_tokens": 8192,
+      "input_compaction_threshold": 32768,
+      "input_compaction_cap": 40960
+    }
+  }
+}

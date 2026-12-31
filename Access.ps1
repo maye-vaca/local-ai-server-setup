@@ -18,6 +18,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run this host administration script on the Windows server. Clients use the exported bundle.' }
 $Root = $PSScriptRoot
 . (Join-Path $Root 'lan-network.ps1')
+. (Join-Path $Root 'webui-build.ps1')
 $State = Join-Path $Root '.state'
 $AccessState = Join-Path $State 'access'
 $LanState = Join-Path $State 'lan'
@@ -406,6 +407,7 @@ https://$($adapter.address):8443 {
         Write-Host 'Created only the scoped TCP443 Private-profile allow rule. No HTTP, inference or terminal port opened.'
     }
     'StartLan' {
+        Assert-WebUIStartup $Root $Docker (Read-Env $EnvFile)
         Warn-LanStartup $Root
         $configuration = Read-Json $LanConfigPath
         Assert-PrivateLan $configuration

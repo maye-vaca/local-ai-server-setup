@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
 $State = Join-Path $Root '.state'
 $BudgetFile = Join-Path $State 'qwen4.env'
+. (Join-Path $Root 'webui-build.ps1')
 $Model = 'Qwen/Qwen4-35B-A3B-FP8'
 $Revision = '96ea0a8503cae69ab63ba4710bce595e50d2998e'
 $docker = Get-Command docker -ErrorAction SilentlyContinue
@@ -92,11 +93,20 @@ function Inspect-QwenBudget {
 }
 
 function Restore-Small {
+    Assert-QwenWebUIImage
     $access = Join-Path $State 'access.compose.json'
     $overlays = if (Test-Path -LiteralPath $access) { @('-f', $access) } else { @() }
     & $DockerPath compose --project-directory $Root --env-file (Join-Path $Root '.env') `
-        -f (Join-Path $Root 'compose.yaml') @overlays up -d --wait --wait-timeout 900 inference webui
+        -f (Join-Path $Root 'compose.yaml') @overlays up -d --no-build --pull never --wait --wait-timeout 900 inference webui
     if ($LASTEXITCODE -ne 0) { throw 'Small-model restoration did not become healthy. Inspect normal Compose logs; volumes and configuration are preserved.' }
+}
+
+function Assert-QwenWebUIImage {
+    $configuration = @{}
+    foreach ($line in Get-Content -LiteralPath (Join-Path $Root '.env')) {
+        if ($line -match '^([A-Z_]+)=(.*)$') { $configuration[$Matches[1]] = $Matches[2] }
+    }
+    Assert-WebUIStartup $Root $DockerPath $configuration
 }
 
 function Verify-Qwen {
@@ -150,6 +160,7 @@ switch ($Stage) {
             ConvertTo-Json | Set-Content (Join-Path $State 'qwen4-download.json')
     }
     'Trial' {
+        Assert-QwenWebUIImage
         . (Join-Path $Root 'lan-network.ps1')
         Warn-LanStartup $Root
         Assert-NoConcurrentBuildOrDownload
@@ -174,7 +185,7 @@ switch ($Stage) {
             if ($hostBudget.MemAvailable -lt 28GB -or $hostBudget.MemTotal -lt 31GB) {
                 throw 'The bounded 28 GiB Qwen4 container needs 28 GiB available Linux RAM and at least 3 GiB outside its limit. No global WSL change was made.'
             }
-            Invoke-QwenCompose @('up', '-d', '--no-deps', '--wait', '--wait-timeout', '2100', 'inference', 'webui')
+            Invoke-QwenCompose @('up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '2100', 'inference', 'webui')
             Verify-Qwen
             Write-Host 'Qwen4 FP8 text+image/tool trial passed and is now active; WebUI retains users/data. Reload WebUI and select qwen4-35b-a3b. Run Restore to return to the small model.'
         } catch {

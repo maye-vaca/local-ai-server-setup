@@ -1,11 +1,12 @@
 #Requires -Version 7.2
 [CmdletBinding()]
 param(
-    [ValidateSet('Inspect', 'Configure', 'Guide', 'ShareRepository', 'ListDependencies', 'DownloadDependencies', 'Build', 'Start', 'BuildGraph', 'VerifyGraph', 'StartGraph', 'TuneBrowser', 'Verify', 'Stop')]
+    [ValidateSet('Inspect', 'Configure', 'Guide', 'ShareRepository', 'ListDependencies', 'DownloadDependencies', 'ImportDependencies', 'Build', 'Start', 'BuildGraph', 'VerifyGraph', 'StartGraph', 'TuneBrowser', 'Verify', 'Stop')]
     [string]$Stage = 'Inspect',
     [ValidateSet('Core', 'Cad')]
     [string]$Variant,
     [string]$RepositoryPath,
+    [string]$WheelSourcePath,
     [switch]$AllowRestart
 )
 
@@ -20,6 +21,14 @@ if (-not $IsWindows -or $Architecture -notin @('Arm64', 'X64')) {
     throw 'Use the Windows ARM64 or x64 bootstrap; no architecture emulation is installed.'
 }
 $Platform = if ($Architecture -eq 'Arm64') { 'linux/arm64' } else { 'linux/amd64' }
+. (Join-Path $Root 'cad-wheels.ps1')
+. (Join-Path $Root 'webui-build.ps1')
+if ($Stage -eq 'ImportDependencies') {
+    if (-not $WheelSourcePath) { throw 'Supply -WheelSourcePath with the exact wheel folder.' }
+    Import-CadWheels (Join-Path $Root 'cad-runtime') $WheelSourcePath $Architecture
+    Write-Host 'Pinned wheels imported into the ignored wheelhouse; originals unchanged. No Docker, service, package installation or configuration change.'
+    return
+}
 
 function Read-Environment {
     param([string]$Path)
@@ -119,22 +128,15 @@ function Get-CadWheels {
     New-Item -ItemType Directory -Path $wheelhouse -Force | Out-Null
     $lock = Get-Content -Raw -LiteralPath (Join-Path $runtime 'requirements.txt')
     $wheelArchitecture = if ($Architecture -eq 'Arm64') { 'aarch64' } else { 'x86_64' }
+    if ($Offline) {
+        $verified = @(Get-VerifiedCadWheels (Join-Path $runtime 'requirements.txt') $wheelhouse $Architecture)
+        $verified | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $State 'cad-wheel-download.json')
+        Write-Host 'Cached package-specific hashes and platform filenames verified; build remains offline.'
+        return
+    }
     $receipts = foreach ($package in [regex]::Matches($lock, '(?m)^([a-z0-9]+)==([0-9.]+)')) {
         $name = $package.Groups[1].Value
         $version = $package.Groups[2].Value
-        if ($Offline) {
-            $wheels = @(Get-ChildItem -LiteralPath $wheelhouse -File | Where-Object {
-                $_.Name -match "^$([regex]::Escape($name))-$([regex]::Escape($version))-(cp312-cp312-manylinux.*$wheelArchitecture|py3-none-manylinux.*$wheelArchitecture|py3-none-any)\.whl$"
-            })
-            if ($wheels.Count -ne 1) { throw "Expected one cached Python 3.12/$wheelArchitecture wheel for $name $version; found $($wheels.Count). Build is offline." }
-            $hash = (Get-FileHash -LiteralPath $wheels[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            $packageLock = [regex]::Match($lock, "(?ms)^$([regex]::Escape($name))==$([regex]::Escape($version))\s.*?(?=^[a-z0-9]+==|\z)").Value
-            if ($packageLock -notmatch [regex]::Escape("--hash=sha256:$hash")) {
-                throw "Cached $name wheel differs from its package-specific pinned hash. No installation was performed."
-            }
-            [pscustomobject]@{ package = $name; version = $version; file = $wheels[0].Name; sha256 = $hash; source = 'approved local wheelhouse' }
-            continue
-        }
         $metadata = Invoke-RestMethod -Uri "https://pypi.org/pypi/$name/$version/json" -TimeoutSec 60
         $wheels = @($metadata.urls | Where-Object {
             $_.filename -match "^(.*)-(cp312-cp312-manylinux.*$wheelArchitecture|py3-none-manylinux.*$wheelArchitecture|py3-none-any)\.whl$"
@@ -142,7 +144,8 @@ function Get-CadWheels {
         if ($wheels.Count -ne 1) { throw "Expected one supported Python 3.12 wheel for $name/$wheelArchitecture; found $($wheels.Count)." }
         $wheel = $wheels[0]
         $hash = $wheel.digests.sha256
-        if ($lock -notmatch [regex]::Escape("--hash=sha256:$hash")) {
+        $packageLock = [regex]::Match($lock, "(?ms)^$([regex]::Escape($name))==$([regex]::Escape($version))\s.*?(?=^[a-z0-9]+==|\z)").Value
+        if (-not $packageLock.Contains("--hash=sha256:$hash")) {
             throw "PyPI wheel hash for $name does not match the pinned lock. Nothing was installed."
         }
         $url = [uri]$wheel.url
@@ -309,6 +312,7 @@ print('Persistent CAD environment guidance verified; toolkit installation and qu
     }
     'ListDependencies' { Get-CadWheels -ListOnly }
     'Start' {
+        Assert-WebUIStartup $Root (Get-Docker) $config
         Assert-NoQwenDownloadOrLoad
         Read-Environment $TerminalEnv | Out-Null
         Invoke-Compose @('up', '-d', '--no-deps', '--no-build', '--pull', 'never', 'open-terminal', 'webui')

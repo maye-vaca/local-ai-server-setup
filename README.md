@@ -1,195 +1,183 @@
 # Local AI server setup
 
-Windows + WSL 2 + Docker Desktop setup source for vLLM, Open WebUI, a private
-Open Terminal CAD workspace, and opt-in private-LAN HTTPS access.
+Windows11 ARM64/x64 + WSL2 + native Docker Desktop + vLLM + a pinned Open WebUI
+fork, optional private CAD/Open Terminal, and private-LAN HTTPS.
 
-This is a **sanitized source import**, not a qualified clean-machine release or
-authorization to install, download, build, restart, migrate, or expose services.
-The initial repository commit contained no tracked starter README or license.
-Source was imported per file from a read-only local deployment folder without
-Git history; copies were SHA256-compared before repository-only sanitation.
-Deployment receipts and machine state were not imported. Historical local
-successes are not portable guarantees.
+**Source implementation is not wipe/reinstall qualification.** New server/app
+commits must be published before a clean host can acquire them. Hardware,
+installer, full image build, CUDA/model, CAD/browser and remote-client checks
+must pass on the actual replacement environment. No scripts promise automatic
+driver installation, GPU partitioning, service resets or preserved personal data.
 
-## Scope and ownership
+## Before wiping
 
-| Included source | Purpose |
-|---|---|
-| `Setup.ps1`, `Docker.ps1`, `docker-setup.ps1`, `compose.yaml`, `checks` | OS/WSL/Docker prerequisites, pinned small-model configuration, probes and checks |
-| `Qwen4.ps1`, `compose.qwen4.yaml` | Explicit large-model trial and small-model restoration |
-| `Terminal.ps1`, `cad-runtime`, terminal/repository Compose overlays | Private terminal packaging, hash-locked CAD dependencies, optional designated checkout mount |
-| `Access.ps1`, `lan-network.ps1`, `compose.lan.yaml`, `clients` | Physical-LAN discovery, HTTPS preparation, narrow firewall administration, client launchers and member provisioning |
-| `WebUI.ps1`, `webui-runtime` packaging only | Historical local overlay build/verification/activation interface; external application source required |
+Keep private designs/uploads, terminal home/CAD/member volumes, WebUI data and
+associated original signing/encryption secrets outside the wiped disk if they
+must survive. Preserve the Caddy CA volume including its private authority key
+if clients must retain existing trust; the public certificate/ZIP alone cannot
+restore the authority. Back up unpublished source/toolkit work and verify that
+you can read the backup. Never put those materials in Git or chat.
 
-Generic Open WebUI application changes belong to
-[maye-vaca/open-webui](https://github.com/maye-vaca/open-webui), not this repository.
-No `open_webui` application tree or application regression suites are vendored.
-Solid adapter/toolkit/design source belongs to its separate repository and is
-not included. Repository sharing is opt-in via `Terminal.ps1 -RepositoryPath`;
-the compatibility mount `/workspace/solid-sidekick` is not bundled source or
-permission to mount another user's work.
+Fresh accounts, keys, empty workspaces and a new CA can be generated instead;
+that deliberately loses old data/trust unless restored separately. Model caches
+and public hash-pinned wheels are downloadable, not substitutes for private-data
+backup. Old GPU/idle/build receipts never qualify a new machine.
 
-Excluded: actual env files, `.state`, credentials, keys and certificates
-(including public trust bundles), client archives, accounts/chats/databases,
-private CAD workspaces/designs, model weights, wheels/vendor binaries, caches,
-logs, receipts, build outputs, and experiment/evidence packages. Only sanitized
-source and `.env.example` are tracked. Never copy the deployment folder wholesale.
-The ignore rules are a safety net, not a substitute for reviewing staged content.
+## Required outside-script prerequisites
 
-## Operator-controlled setup
+1. Supported, serviced Windows11 ARM64 or x64, working network, access to a
+   supported OEM recovery process and necessary account/recovery credentials.
+2. PowerShell7.2+ and Git from official supported distributions; these scripts
+   already require PowerShell and do not install either tool.
+3. Firmware virtualization/SLAT and any nested-virtualization support. The
+   scripts inspect this and stop; they do not change firmware.
+4. An OEM-supported Windows NVIDIA driver for the actual GPU/architecture.
+   Scripts require `nvidia-smi` and actual CUDA/vLLM kernel success. Do not
+   substitute a Linux/DGX driver recipe for a Windows ARM host.
+5. For Qwen4, independently establish the OEM GPU partition and WSL memory
+   allocation. The profile requires >=120GiB installed, >=54GiB dedicated GPU,
+   >=56GiB Windows usable, and >=31GiB Linux total/>=28GiB available at loading.
+   No verified public OEM slider/partition restore recipe is included. Stop if
+   you cannot establish the supported procedure; do not add overlapping memory
+   reports or reuse old measurements.
 
-Use PowerShell 7.2+ on supported Windows 11 ARM64 or x64. Read each stage before
-running it. The intended small-profile sequence, **not executed by this import**:
+Official references:
+[PowerShell on Windows](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows),
+[Git](https://git-scm.com/downloads/win),
+[Windows WSL](https://learn.microsoft.com/windows/wsl/install),
+[WSL memory configuration](https://learn.microsoft.com/windows/wsl/wsl-config),
+[Docker Windows requirements](https://docs.docker.com/desktop/setup/install/windows-install/),
+[NVIDIA CUDA on WSL](https://docs.nvidia.com/cuda/wsl-user-guide/index.html).
+These general references do not establish support for a particular OEM GPU.
+
+Docker acquisition uses the latest official native HTTPS installer, valid
+Docker Inc Authenticode and immediate signature/hash recheck. Existing installs
+are retained, not upgraded/reset. Windows feature elevation, Docker license/UI,
+Linux/WSL engine selection and manual restarts remain the operator's decisions.
+Docker ARM support/Early Access, enterprise licensing and current Windows
+servicing must be checked against current vendor guidance. WSL2.1.5+ and
+Automatic LanmanServer are required. Compose baseline is2.20+, selected
+`!reset`/`!override` overlays need2.24.4+, and every selected configuration must
+pass quiet validation. Never print expanded Compose/env/argv.
+
+## Clean small-profile sequence
+
+Use a **published** server revision containing this implementation. Run from its
+own folder; do not copy the live deployment directory wholesale.
 
 ```powershell
 .\Setup.ps1 -Stage Inspect
 .\Setup.ps1 -Stage Prerequisites
-# Open Docker Desktop yourself; review license/WSL/Linux mode and restart manually if needed.
+# Follow feature/WSL prompts; restart manually when required.
+# Open Docker Desktop yourself; review license and native Linux/WSL2 engine.
 .\Setup.ps1 -Stage Configure
 .\Docker.ps1 -Stage Verify
+.\WebUI.ps1 -Stage Inspect
+.\WebUI.ps1 -Stage Acquire
+.\WebUI.ps1 -Stage Build
+.\WebUI.ps1 -Stage Verify
+.\WebUI.ps1 -Stage Select
 .\Setup.ps1 -Stage Probe
-# Only after architecture, actual CUDA/vLLM kernels, RAM and disk fit are established:
+# Only after actual native CUDA/vLLM kernels, memory and disk fit pass:
 .\Setup.ps1 -Stage Download
 .\Setup.ps1 -Stage Start
-# Create the first administrator yourself at http://127.0.0.1:3000.
+# Create first administrator locally at http://127.0.0.1:3000, then:
 .\Setup.ps1 -Stage LockSignup
 .\Setup.ps1 -Stage Verify -DirectOnly
 ```
 
-`Configure` generates random keys with user/SYSTEM-only ACLs and preserves an
-existing configuration. `.env.example` is a reference, not deployable credentials.
-The conservative small profile requires at least 32 GiB system RAM and 24 GiB
-GPU-visible memory; container execution and a non-additive shared-memory budget
-are additional gates. Model/driver/kernel compatibility is not proved by Docker
-readiness or `nvidia-smi`. `Download` requires disk headroom; `Start` uses offline
-model state and a matching local download receipt. Do not copy another machine's
-receipts to bypass checks.
+`Configure` generates random ACL-protected secrets and selects the exact local
+fork tag derived from `webui-runtime/source.json`. Existing configs are preserved;
+explicit `WebUI Select` accepts only recognized prior/current image selections.
+`.env.example` is a reference, not deployable credentials.
 
-Full WebUI-route verification needs a locally supplied existing user's token or
-`checks\verify-webui.js` in that user's signed-in browser; never paste tokens into
-chat or publish them. Browser/runtime checks make real requests and are not
-offline tests. `Setup.ps1 -Stage Stop` preserves volumes and configuration.
+Acquire fetches the exact public fork SHA into ignored `.state/webui-source`,
+checks its clean revision and supported interface/build/test closure, and
+never vendors the backend into this repository. Build runs the fork's complete
+Dockerfile; it needs public base images/package networks, disk/memory and may
+download embedding/audio build assets. It is not an offline build. Verify uses
+bounded nonroot/read-only/no-network regression execution, disposable data and
+the mounted policy. Missing/failed/skipped suites block Select. Receipts bind
+repository/SHA/platform/imageID/policy hash. Startup checks that binding and
+uses `--pull never`; it never registry-pulls a local image or silently falls
+back to upstream. No image build, model download or service execution was
+performed while implementing these scripts.
 
-### Docker policy
+For an existing deployment, `WebUI Apply -AllowRestart` requires a verified
+image, explicit maintenance permission and matching active provider alias/window.
+It restarts only WebUI with no dependencies/build/pull. This is not a generic
+rollback/data restoration mechanism or automatic upgrade across app schemas.
+Use backups and a separately reviewed recovery plan; rotation/recovery remains
+unqualified.
 
-A recognized existing Docker Desktop installation is retained: no forced
-upgrade, reset, uninstall, silent model/profile selection or license acceptance.
-On a clean host the Docker step downloads the latest native official installer
-over HTTPS, checks valid Docker Inc Authenticode, and rechecks signature and hash
-immediately before execution. The URL is deliberately not version-pinned;
-SHA256 is acquisition provenance, not publisher authentication. Installer UI,
-elevation, license and any manual restart remain the operator's decisions.
+The small profile still requires >=32GiB system RAM and24GiB GPU-visible memory,
+non-additive shared-memory proof and55GiB free disk at Download. Qwen4 is an
+explicit separate `Inspect`, `Download`, `Trial`, `Verify`, `Restore` workflow;
+hardware budgets, checkpoint/vLLM compatibility and `--trust-remote-code` must
+be independently reviewed. No global WSL/GPU allocation is silently changed.
+Full browser/provider-route verification needs an existing local user's token
+or the signed-in `checks/verify-webui.js`; do not publish tokens.
 
-WSL 2.1.5+, supported Windows 11 build 22631+, virtualization/SLAT, host memory
-and the Automatic Windows Server service are checked. Independently review
-current Microsoft servicing, Docker ARM64 support/Early Access status, enterprise
-licensing and driver support before use.
+## CAD wheels and private terminal
 
-Verification requires the local `desktop-linux` named-pipe Linux/native engine.
-Baseline Compose requires 2.20.0+; selected `!reset`/`!override` features require
-2.24.4+. Later parsed versions still must pass quiet validation of the **exact**
-files, env files and profiles. Pass all intended overlays in order; no active
-deployment is inferred. Shell profiles are temporarily suppressed/restored and
-env-defined profile selection is rejected. Never print expanded Compose/env/argv.
-
-```powershell
-# After separately preparing and approving the Qwen4 budget:
-.\Docker.ps1 -Stage Verify -ComposeFiles compose.yaml,compose.qwen4.yaml `
-    -EnvFiles .env,.state\qwen4.env -Profiles qwen4-tools
-```
-
-Qwen4 is opt-in, not a default or silent upgrade. Its hardware-specific gates,
-60+ GB checkpoint, pinned revision, `--trust-remote-code`, vLLM parser/kernel
-support and model license need independent review. Trial/download/build work
-must be sequential. `Restore` restores the small profile; it is not generic
-recovery or proof of a safe rotation procedure.
-
-## Private terminal packaging
-
-`Terminal.ps1 -Stage Configure -Variant Core` selects shell/files/browser only;
-Cad selects geometry dependencies in `/opt/cad-venv`. Core does not qualify CAD.
-Each variant needs an explicit local build before Start; local image tags are
-not available from a public registry on a clean host.
-
-For Cad, `ListDependencies` queries official PyPI metadata without installing;
-`DownloadDependencies` is the reviewed public acquisition path. It accepts
-architecture-matching Python 3.12 wheels from `files.pythonhosted.org` only when
-their SHA256 matches the package lock. Build verifies the cached wheels and
-installs offline with `--require-hashes`. Availability and architecture coverage
-of the pinned packages have **not** been qualified by this import. Missing or
-mismatched public wheels block bootstrap: do not copy private/vendor binaries,
-disable TLS, change policy, or use an unapproved mirror to make the host work.
-The upstream Open Terminal image and its browser/runtime prerequisites also
-require separate acquisition and qualification.
-
-`Verify` generates synthetic workspace evidence and exercises the terminal API;
-`checks\verify-terminal-webui.js` separately exercises authenticated browser
-routes. Neither establishes CAD-agent reliability, private multi-member
-isolation, physical fit or fabrication safety. A reviewed toolkit must be
-supplied separately for Guide/member workflows.
-
-The graph maintenance stages are **restoration-bound historical tooling**:
-they require a particular local base image ID, wheel, authenticated idle receipt
-and exact runtime binding. They are not a portable fresh-machine installer.
-Those excluded artifacts/receipts cannot be reconstructed from this repository.
-
-## LAN and client policy
-
-LAN access is opt-in. `Access.ps1 Inspect` selects one active physical
-default-route RFC1918 IPv4 adapter; ambiguity requires an explicit `-LanAddress`.
-No personal IP is a repository default. Windows network classification stays
-user-owned; activation requires a trusted Private network and enabled firewall.
-After local setup/signup lock, inspect the staged sequence `ConfigureLan`,
-`PreviewLan` (loopback-only), `EnableFirewall` (explicit administrator action),
-then `StartLan`. This sequence changes services/firewall only when deliberately
-invoked; importing the source authorizes none of it.
-
-Only HTTPS TCP443 on the chosen address/subnet/Private profile is intended for
-clients. Inference and terminal ports are not exposed. Keep the generated local
-CA root and confirm its fingerprint through an independent trusted channel.
-Clients use the exported launchers and public CA only, their own WebUI account,
-and normal platform TLS validation; never bypass certificate warnings. Public
-CA/client bundles are machine-specific delivery artifacts, not repository files.
-Guest-network isolation, sleeping hosts and client/browser trust stores can
-prevent access; remote client qualification remains unperformed.
-
-Startup warnings compare physical network/address/identity with saved state but
-**never auto-migrate** certificates, Compose bindings, CORS or firewall rules.
-DHCP/network changes need an explicitly approved migration preserving the root,
-strict new IP SAN/chain checks, exact narrow Private firewall scope and updated
-client URLs. Changing one bind variable is insufficient. `StartLan` still has a
-known new-leaf readiness race: a strict TLS failure is not successful activation;
-do not weaken validation or blindly retry/recreate the proxy.
-
-## Offline source checks and qualification limits
-
-Run only from an isolated checkout, not the live deployment directory:
+The six Cad dependencies are version/hash pinned in `cad-runtime/requirements.txt`.
+For an existing approved wheel folder (for example an external backup drive):
 
 ```powershell
-pwsh -NoProfile -File .\checks\Test-DockerSetup.ps1
-pwsh -NoProfile -File .\checks\Test-LanStartup.ps1
-pwsh -NoProfile -File .\checks\Test-WebUIPackaging.ps1
+.\Terminal.ps1 -Stage ImportDependencies -WheelSourcePath E:\
+.\Terminal.ps1 -Stage Configure -Variant Cad
+.\Terminal.ps1 -Stage Build
+.\Terminal.ps1 -Stage Start
+.\Terminal.ps1 -Stage Verify
 ```
 
-The first two use mocked infrastructure and named disposable scratch paths.
-The packaging check rejects missing external application inputs without
-contacting Docker or creating runtime state. They do not execute installers,
-download models, build images or start services.
+Import verifies the entire package-specific platform/hash set before copying
+only those wheel filenames into ignored `cad-runtime/wheels`; it preserves
+originals and refuses mismatched existing destinations. It needs no env/Docker,
+installs nothing, and copies no other external-drive contents. Do not commit
+wheel binaries. For public acquisition use `ListDependencies` then
+`DownloadDependencies`; metadata/downloads accept only matching official PyPI
+files and hashes. The Cad image installs this wheelhouse offline with
+`--require-hashes`. Its Open Terminal base image must still be acquired.
+Core builds shell/files/browser only, not CAD.
 
-No clean-machine/real installer, GPU/model, CAD runtime, HTTPS migration,
-remote-client, rotation or recovery qualification is claimed. Known
-local-overlay pull-path, restoration-only CAD bootstrap, rotation-profile and
-contradictory recovery-instruction audit blockers remain unresolved. Recovery,
-rotation, Workflow, acceptance and experiment scripts were deliberately not
-imported; this source import is not authorization to repair unrelated defects.
-See [WebUI packaging prerequisites](webui-runtime/README.md).
+Normal Cad already includes NetworkX. Historical graph-maintenance stages are
+restoration-bound to an old local image and authenticated idle receipt; do not
+use them as the clean-machine bootstrap. Terminal health/synthetic geometry
+does not qualify a CAD agent, private member isolation or fabrication safety.
+A reviewed Solid toolkit/design checkout is a separate optional input, never
+bundled. ShareRepository is deliberate host read/write access.
 
-## Licenses and redistribution
+## LAN, clients and remaining gates
 
-No license grant is inferred for imported source or for third-party dependencies.
-Upstream Open WebUI source/image license and branding/notice requirements must be
-reviewed before supplying or distributing application overlay inputs. Open
-Terminal, Docker, Caddy, vLLM, model weights/remote code and Python dependencies
-retain their respective upstream terms; image/hash pins do not establish
-redistribution permission. No third-party application code, weights, wheels,
-private toolkit source or generated design content is included here.
+After local signup lock: inspect one intended physical default-route RFC1918
+IPv4 adapter, `ConfigureLan`, loopback-only `PreviewLan`, explicit administrator
+`EnableFirewall`, then `StartLan`. Windows Private classification/firewall and
+stable addressing are operator-owned. New CA/leaf/client delivery is generated;
+confirm root fingerprints independently and use normal platform TLS.
+No model/terminal ports should be exposed to clients.
+
+The known new-leaf TLS readiness race remains: a failure is not successful
+activation. Stop and inspect; never weaken TLS or blindly recreate the proxy.
+DHCP/network migration needs explicit approval, root preservation, SAN/chain,
+Compose binding/CORS/client URL and narrow Private firewall review.
+Remote-client and fresh-machine HTTPS qualification remain outstanding.
+
+## Offline source checks / ownership
+
+```powershell
+.\checks\Test-DockerSetup.ps1
+.\checks\Test-LanStartup.ps1
+.\checks\Test-WebUIPackaging.ps1
+.\checks\Test-CadWheels.ps1
+```
+
+These source/mock checks perform no installers, downloads, image builds or live
+services. Their success is not clean-machine qualification.
+
+Server scripts/policy/Compose belong here; generic application interface/fixes
+belong to [maye-vaca/open-webui](https://github.com/maye-vaca/open-webui).
+Private toolkit/designs, secrets, env/state, CAs/client bundles, weights, wheels,
+logs/databases and generated artifacts stay excluded. Preserve upstream
+Open WebUI license/notice/branding obligations and separately review Docker,
+Open Terminal, Caddy, vLLM, model and wheel licenses; a hash pin is not a license.

@@ -69,8 +69,15 @@ services:
       CONTEXT_COMPACTION_TOKEN_THRESHOLD: "16000"
       CONTEXT_COMPACTION_TOKEN_CAP: "20000"
       CONTEXT_COMPACTION_RETENTION_PERCENTAGE: "30"
+      CONTEXT_BUDGET_POLICY_FILE: /etc/local-ai/context-budget-policy.json
     volumes:
       - webui-data:/app/backend/data
+      - type: bind
+        source: ./webui-runtime/context-budget-policy.json
+        target: /etc/local-ai/context-budget-policy.json
+        read_only: true
+        bind:
+          create_host_path: false
     security_opt:
       - no-new-privileges:true
     depends_on:
