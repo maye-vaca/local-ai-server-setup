@@ -29,8 +29,9 @@ backup. Old GPU/idle/build receipts never qualify a new machine.
    supported OEM recovery process and necessary account/recovery credentials.
 2. PowerShell7.2+ and Git from official supported distributions; these scripts
    already require PowerShell and do not install either tool.
-3. Firmware virtualization/SLAT and any nested-virtualization support. The
-   scripts inspect this and stop; they do not change firmware.
+3. Firmware virtualization/SLAT and any nested-virtualization support. `WSL.ps1`
+   diagnoses this and enables the required Windows features only on explicit
+   Apply; it does not change firmware.
 4. An OEM-supported Windows NVIDIA driver for the actual GPU/architecture.
    Scripts require `nvidia-smi` and actual CUDA/vLLM kernel success. Do not
    substitute a Linux/DGX driver recipe for a Windows ARM host.
@@ -60,6 +61,66 @@ Automatic LanmanServer are required. Compose baseline is2.20+, selected
 `!reset`/`!override` overlays need2.24.4+, and every selected configuration must
 pass quiet validation. Never print expanded Compose/env/argv.
 
+## N1X integrated-GPU walkthrough (observed machine)
+
+This records the **user-identified N1X silicon on Windows ARM64**, with observed
+SM121 GPU execution. It is not a verified manufacturer/model support matrix or
+a complete OEM recovery recipe.
+
+1. **Establish Windows/WSL/Docker first.** Windows prerequisites were enabled
+   and the operator restarted; native Docker Desktop ARM64 then ran Linux
+   containers through WSL2, without a separate Ubuntu distro. WSL 3.0.5 was
+   recorded initially and 3.1.0 later, not one version for every result.
+   Startup recovery also used a bounded Docker Desktop restart without data
+   reset. For a repeat setup, follow the WSL-only and Docker verification stages
+   in the [clean sequence below](#clean-small-profile-sequence); they do not
+   restore firmware or GPU allocation.
+2. **Prove the actual driver/container stack.** The observed Windows NVIDIA
+   driver was 621.14; container PyTorch used CUDA 13.5 and vLLM
+   `0.36.0rc1.dev409` from the official cu135 nightly image. These are historical
+   compatibility observations, not minimum versions or instructions to install
+   a Windows CUDA toolkit/Linux NVIDIA driver. `Setup.ps1 -Stage Probe` passed
+   real CUDA tensor/vLLM custom-kernel checks; small-model direct text/vision
+   and the authenticated WebUI route also passed. Keep the digest-pinned
+   `VLLM_IMAGE` in `Setup.ps1`/`.env.example`, not an unreviewed latest tag.
+3. **Trial the pinned Qwen4 profile.** Memory/registration checks and a bounded,
+   filled 2 GiB GPU allocation passed, all 33 FP8 shards were downloaded, and the
+   first Qwen4 trial succeeded with the initial reported 64 GB GPU allocation.
+   It did **not** require the later slider change. Use `Qwen4.ps1`'s
+   `Inspect`, `Download`, `Trial`, `Verify` stages and the model/revision in
+   `compose.qwen4.yaml`, rather than reconstructing arguments from old logs.
+4. **Adjust only when the measured host gate requires it.** A later reactivation
+   refused the 24 GiB Windows free-memory gate. The user manually changed the
+   GPU allocation slider and restarted Windows. Subsequent dedicated-GPU
+   reporting was 55 GiB, Windows usable memory 71.48 GiB, and the measured device
+   budget 46.08 GiB. These are observations, not universal allocation targets.
+   The exact utility name, slider/menu path, supported driver acquisition and
+   firmware procedure were **not captured**; establish those through the actual
+   device's supported OEM process before depending on a reset.
+5. **Recheck after allocation/restart.** Filled allocation, direct text/image,
+   automatic tool execution and three queued requests passed again. After
+   signing in again, authenticated WebUI Qwen4 text/image checks passed.
+   Restoring the small profile was also used before CAD work, then Qwen4 was
+   reactivated. Later operation used a 65536-token context and GPU utilization
+   0.42: a separate profile, not the initial trial configuration or a universal
+   N1X sizing rule.
+
+The physical pool was 128 GiB. NVML's dedicated carveout, CUDA's approximately
+117.8 GB combined report, Windows usable RAM and Docker/Linux memory are
+different views of that pool, **not additive VRAM plus RAM**. Linux VM memory
+also consumes Windows headroom. On a repeat setup, regenerate `Probe`/Qwen4
+`Inspect` evidence; never reuse old receipts or the 46.08 GiB budget. In addition
+to the hardware gates above, `Trial` requires 24 GiB Windows free and Linux
+>=31 GiB total/>=28 GiB available after stopping the small model; `Download`
+requires 110 GiB free disk. Review memory manually rather than bypassing gates
+or silently editing global `.wslconfig`.
+
+These are historical proof-of-life results, not full-image or wiped-machine
+qualification. Scripts do not install OEM drivers, automate the allocation
+slider/BIOS, or guarantee that a reset preserves those settings. Operator
+prerequisite and allocation-related restarts were recorded, but an exhaustive
+reboot sequence was not.
+
 ## Clean small-profile sequence
 
 Use a **published** server revision containing this implementation. Run from its
@@ -67,8 +128,11 @@ own folder; do not copy the live deployment directory wholesale.
 
 ```powershell
 .\Setup.ps1 -Stage Inspect
-.\Setup.ps1 -Stage Prerequisites
-# Follow feature/WSL prompts; restart manually when required.
+.\WSL.ps1 -Stage Inspect
+.\WSL.ps1 -Stage Apply -Elevate
+# If exit3010/restart_required: save work, restart Windows manually, rerun Apply.
+.\WSL.ps1 -Stage Verify
+.\Docker.ps1 -Stage Install
 # Open Docker Desktop yourself; review license and native Linux/WSL2 engine.
 .\Setup.ps1 -Stage Configure
 .\Docker.ps1 -Stage Verify
@@ -85,6 +149,47 @@ own folder; do not copy the live deployment directory wholesale.
 .\Setup.ps1 -Stage LockSignup
 .\Setup.ps1 -Stage Verify -DirectOnly
 ```
+
+### WSL/virtualization scripting boundary
+
+`WSL.ps1` alone performs **no Docker install/restart, distro installation or
+conversion, GPU allocation, BIOS automation or automatic Windows reboot**.
+Inspect is read-only. Apply requires administrator PowerShell or explicit
+`-Elevate` and a user-approved Windows elevation prompt. If another administrator
+account supplies elevation, system features/MSI are handled there, but the
+default version2 is configured afterward in the original caller's user context.
+Existing distro versions and default distro selection are never changed.
+
+Only `Microsoft-Windows-Subsystem-Linux` and `VirtualMachinePlatform` are
+enabled, with `/All /NoRestart`. Pending feature or installer restarts produce
+exit3010 and `.state\wsl-prerequisites.json` resume instructions. A rerun before
+the recorded boot changes cannot incorrectly clear that requirement.
+Firmware/SLAT off or unknown needs OEM/manual investigation; an already detected
+hypervisor is reported separately, not proof of native WSL/GPU execution.
+
+Compatible WSL>=2.1.5 is retained without upgrade. Missing/legacy versions use
+the native ARM64/x64 official Microsoft/WSL3.0.5 MSI, exact published SHA256,
+Valid Microsoft Corporation Authenticode and an immediate pre-execution
+signature/hash recheck. HTTPS redirects are limited to official GitHub asset
+hosts. Installer and native calls have timeouts; failures never produce a ready
+receipt. No separate Ubuntu distro is required for Docker Desktop.
+
+Verify checks features, supported WSL version, caller default2 and bounded
+`wsl --status` metadata. It does not launch a distro or qualify Linux kernels,
+Docker memory, CUDA, models or clients. Existing `%UserProfile%\.wslconfig` is
+read only for memory warnings; no host-wide allocation is selected or overwritten
+and no `wsl --shutdown` is issued. Qwen4 still requires actual Linux>=31GiB total/
+>=28GiB available and Windows/model/GPU headroom. After opening Docker yourself,
+run `Docker.ps1 Verify`, then `docker info --format '{{.MemTotal}}'` for the
+actual VM ceiling in bytes; model Probe/Trial checks measure the remaining fit.
+Review global memory settings manually using the official WSL configuration
+[reference](https://learn.microsoft.com/en-us/windows/wsl/wsl-config),
+preserving unrelated settings and scheduling any shutdown yourself.
+
+`Setup.ps1 InspectWSL/ApplyWSL/VerifyWSL` delegate to this same implementation.
+Legacy `WindowsFeatures` enables features only in administrator PowerShell.
+Legacy `Prerequisites` deliberately still includes Docker installation after
+WSL succeeds; use `WSL.ps1` or `ApplyWSL` for this WSL-only request.
 
 `Configure` generates random ACL-protected secrets and selects the exact local
 fork tag derived from `webui-runtime/source.json`. Existing configs are preserved;
@@ -170,6 +275,7 @@ Remote-client and fresh-machine HTTPS qualification remain outstanding.
 .\checks\Test-LanStartup.ps1
 .\checks\Test-WebUIPackaging.ps1
 .\checks\Test-CadWheels.ps1
+.\checks\Test-WslSetup.ps1
 ```
 
 These source/mock checks perform no installers, downloads, image builds or live

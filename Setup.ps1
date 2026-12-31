@@ -1,7 +1,7 @@
 #Requires -Version 7.2
 [CmdletBinding()]
 param(
-    [ValidateSet('Inspect', 'Prerequisites', 'WindowsFeatures', 'Configure', 'Probe',
+    [ValidateSet('Inspect', 'InspectWSL', 'ApplyWSL', 'VerifyWSL', 'Prerequisites', 'WindowsFeatures', 'Configure', 'Probe',
                  'Download', 'Start', 'Verify', 'LockSignup', 'Stop')]
     [string]$Stage = 'Inspect',
     [string]$WebUIToken,
@@ -77,31 +77,6 @@ function Assert-Docker {
     $null = Test-DockerConfiguration $installation.Cli $Root $files @($EnvFile) @() ([version]$runtime.compose)
 }
 
-function Get-SignedInstaller {
-    param([string]$Url, [string]$Name, [string]$Publisher)
-    $path = Join-Path $State $Name
-    $receipt = "$path.json"
-    if (-not (Test-Path -LiteralPath $path)) {
-        $partial = "$path.partial"
-        Invoke-WebRequest -Uri $Url -OutFile $partial
-        Move-Item -LiteralPath $partial -Destination $path
-    }
-    $signature = Get-AuthenticodeSignature -LiteralPath $path
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch $Publisher) {
-        throw "Installer signature/publisher verification failed for $Name. File preserved for inspection."
-    }
-    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
-    if (Test-Path -LiteralPath $receipt) {
-        $previous = Get-Content -Raw -LiteralPath $receipt | ConvertFrom-Json
-        if ($previous.sha256 -ne $hash) { throw "Cached $Name changed since its first verified download." }
-    } else {
-        @{ url = $Url; sha256 = $hash; version = (Get-Item $path).VersionInfo.FileVersion;
-           publisher = $signature.SignerCertificate.Subject } |
-            ConvertTo-Json | Set-Content -LiteralPath $receipt
-    }
-    return $path
-}
-
 function Invoke-GpuProbe {
     Assert-Docker
     $config = Get-Configuration
@@ -157,78 +132,27 @@ switch ($Stage) {
             VirtualizationEnabled = ($cpu.VirtualizationFirmwareEnabled -join ', ')
             FreeDiskGiB = [math]::Round((Get-PSDrive -Name ([IO.Path]::GetPathRoot($Root).Substring(0, 1))).Free / 1GB, 1)
         } | Format-List
-        & wsl.exe --status
-        Write-Host "WSL status exit code: $LASTEXITCODE (nonzero means prerequisites are incomplete)."
+        & (Join-Path $Root 'WSL.ps1') -Stage Inspect
         $nvidia = Get-Command nvidia-smi -ErrorAction SilentlyContinue
         if ($nvidia) { Invoke-Native $nvidia.Source @() }
         else { Write-Warning 'NVIDIA driver utilities missing. Install the OEM-supported Windows driver, not a Linux display driver in WSL.' }
     }
     'WindowsFeatures' {
-        try {
-            $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-            $principal = [Security.Principal.WindowsPrincipal]::new($identity)
-            if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-                throw 'WindowsFeatures must run through the Prerequisites elevation prompt or in administrator PowerShell.'
-            }
-            $restart = $false
-            $dism = Join-Path $env:windir 'System32\dism.exe'
-            $log = Join-Path $State 'windows-features.log'
-            foreach ($name in @('Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform')) {
-                $info = & $dism /Online /English /Get-FeatureInfo "/FeatureName:$name"
-                $info | Add-Content -LiteralPath $log
-                if ($LASTEXITCODE -ne 0) { throw "DISM feature inspection failed for $name (exit $LASTEXITCODE); see .state\windows-features.log." }
-                $text = $info -join "`n"
-                if ($text -match '(?m)^State : Enable Pending\s*$') { $restart = $true }
-                elseif ($text -match '(?m)^State : Disabled(?: with Payload Removed)?\s*$') {
-                    & $dism /Online /English /Enable-Feature "/FeatureName:$name" /All /NoRestart |
-                        Tee-Object -FilePath $log -Append | Write-Host
-                    if ($LASTEXITCODE -eq 3010) { $restart = $true }
-                    elseif ($LASTEXITCODE -ne 0) { throw "DISM feature enablement failed for $name (exit $LASTEXITCODE); see .state\windows-features.log." }
-                }
-                elseif ($text -notmatch '(?m)^State : Enabled\s*$') {
-                    throw "Unexpected state for $name. Inspect .state\windows-features.log; no reset will be attempted."
-                }
-            }
-            @{ restart_required = $restart; checked_at = (Get-Date -Format o) } |
-                ConvertTo-Json | Set-Content (Join-Path $State 'windows-features.json')
-            if ($restart) { Write-Host 'Restart required. This script will NOT restart Windows.'; exit 3010 }
-        } catch {
-            $_ | Out-String | Set-Content (Join-Path $State 'windows-features-error.log')
-            throw
-        }
+        & (Join-Path $Root 'WSL.ps1') -Stage Apply -FeaturesOnly
+        if ($LASTEXITCODE -eq 3010) { exit 3010 }
+    }
+    'InspectWSL' { & (Join-Path $Root 'WSL.ps1') -Stage Inspect }
+    'ApplyWSL' {
+        & (Join-Path $Root 'WSL.ps1') -Stage Apply -Elevate
+        if ($LASTEXITCODE -eq 3010) { exit 3010 }
+    }
+    'VerifyWSL' {
+        & (Join-Path $Root 'WSL.ps1') -Stage Verify
+        if ($LASTEXITCODE -eq 3010) { exit 3010 }
     }
     'Prerequisites' {
-        $os = Get-CimInstance Win32_OperatingSystem
-        if ([int]$os.BuildNumber -lt 22631) { throw 'Windows 11 build 22631 or later is required by this setup.' }
-        if (-not ((Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled)) {
-            throw 'Enable hardware virtualization in firmware before installing WSL 2.'
-        }
-        $shell = (Get-Process -Id $PID).Path
-        Write-Host 'Windows will show a user-owned elevation prompt. No automatic reboot or license acceptance.'
-        $features = Start-Process -FilePath $shell -Verb RunAs -PassThru -Wait -ArgumentList @(
-            '-NoProfile', '-File', "`"$PSCommandPath`"", '-Stage', 'WindowsFeatures'
-        )
-        if ($features.ExitCode -eq 3010) {
-            throw 'Windows features are enabled but require a manual restart. Save your work, restart when convenient, then rerun Prerequisites.'
-        }
-        if ($features.ExitCode -ne 0) {
-            $errorLog = Join-Path $State 'windows-features-error.log'
-            if (Test-Path -LiteralPath $errorLog) { Get-Content -LiteralPath $errorLog | Write-Host }
-            throw "Windows feature installation did not complete (exit $($features.ExitCode)). Inspect .state\windows-features-error.log if present, or run WindowsFeatures in a user-opened administrator PowerShell to see the error. Do not assume features are installed."
-        }
-        $wslVersion = (& wsl.exe --version 2>&1) -join "`n"
-        if ($LASTEXITCODE -ne 0) {
-            $msiArch = if ($Architecture -eq 'arm64') { 'arm64' } else { 'x64' }
-            $name = "wsl.3.0.5.0.$msiArch.msi"
-            $installer = Get-SignedInstaller "https://github.com/microsoft/WSL/releases/download/3.0.5/$name" $name 'Microsoft Corporation'
-            $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
-                '/i', "`"$installer`"", '/norestart', '/l*v', "`"$(Join-Path $State 'wsl-install.log')`""
-            )
-            if ($process.ExitCode -eq 3010) { throw 'WSL installation requires a manual restart; rerun Prerequisites afterward.' }
-            if ($process.ExitCode -ne 0) { throw "WSL installer did not complete (exit $($process.ExitCode))." }
-            Invoke-Native wsl.exe @('--version')
-        } else { Write-Host $wslVersion }
-        Invoke-Native wsl.exe @('--set-default-version', '2')
+        & (Join-Path $Root 'WSL.ps1') -Stage Apply -Elevate
+        if ($LASTEXITCODE -eq 3010) { throw 'Restart Windows manually, then rerun Prerequisites. No Docker installation attempted yet.' }
         & (Join-Path $Root 'Docker.ps1') -Stage Install
         Write-Host 'Prerequisite installers completed. Open Docker Desktop, review its license, choose Linux containers / WSL 2, and wait for engine readiness. No separate Ubuntu distribution is required.'
     }

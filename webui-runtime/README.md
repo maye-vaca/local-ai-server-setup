@@ -34,6 +34,8 @@ not a downloadable artifact. No application source/tests or historical backend
 overlay are vendored here.
 Failed public fetches can be retried in an empty initialized acquisition folder;
 existing source/refs/dirty checkouts are preserved and rejected, not reset.
+Acquisition configures Git long-path support only in its own checkout so nested
+Windows worktrees do not silently omit long migration filenames.
 
 Build uses the fork's root Dockerfile/locks/license and networked dependencies;
 it is not the old0.14.3 overlay or an offline build. Verify loads the real
